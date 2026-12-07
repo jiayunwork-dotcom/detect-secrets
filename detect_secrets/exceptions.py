@@ -13,6 +13,11 @@ class InvalidFile(ValueError):
     pass
 
 
+class ConflictingArgumentsError(ValueError):
+    """Raised when mutually exclusive command line options are supplied together."""
+    pass
+
+
 class SecretNotFoundOnSpecifiedLineError(Exception):
     def __init__(self, line: int) -> None:
         super().__init__(
@@ -28,3 +33,15 @@ class NoLineNumberError(Exception):
             'for auditing secret occurrences. Try recreating your baseline to fix '
             'this issue.',
         )
+
+
+class AuditConflictError(Exception):
+    """
+    Raised when an audit cannot save its decisions, because the baseline changed
+    underneath it: either a secret it was reviewing disappeared in a concurrent
+    refresh, or another audit saved the opposite decision for the same secret.
+
+    When this is raised, none of the audit's decisions are written to the
+    baseline.
+    """
+    pass

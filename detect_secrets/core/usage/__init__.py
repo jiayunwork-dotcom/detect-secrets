@@ -9,6 +9,7 @@ from . import baseline
 from . import filters
 from . import plugins
 from . import scan
+from ...exceptions import ConflictingArgumentsError
 from ...settings import get_settings
 from .common import initialize_plugin_settings
 from detect_secrets.__version__ import VERSION
@@ -80,6 +81,11 @@ class ParserBuilder:
 
         # NOTE: scan allows a baseline, but we need to override the first post_processor
         self._post_processors[1] = baseline.parse_args
+
+        # This must run before the baseline post-processor, while `args.baseline`
+        # still holds its raw CLI value, so it can reject `--require-review`
+        # combinations that are mutually exclusive.
+        self._post_processors.insert(1, scan.validate_args)
 
         audit.add_audit_action(subparser)
         self._post_processors.append(audit.parse_args)
@@ -158,6 +164,10 @@ class ParserBuilder:
         try:
             for processor in self._post_processors:
                 processor(args)
+        except ConflictingArgumentsError as e:
+            self._parser.print_usage(sys.stderr)
+            print(f'error: {str(e)}', file=sys.stderr)
+            sys.exit(2)
         except argparse.ArgumentTypeError as e:
             # TODO: Better help text?
             self._parser.print_usage(sys.stderr)

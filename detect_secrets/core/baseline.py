@@ -11,6 +11,8 @@ from typing import Union
 from . import upgrades
 from ..__version__ import VERSION
 from ..exceptions import UnableToReadBaselineError
+from ..review import is_review_mode_baseline
+from ..review import REQUIRE_REVIEW_KEY
 from ..settings import configure_settings_from_baseline
 from ..settings import get_settings
 from ..util.importlib import import_modules_from_package
@@ -64,7 +66,25 @@ def load_from_file(filename: str) -> Dict[str, Any]:
         raise UnableToReadBaselineError from e
 
 
-def format_for_output(secrets: SecretsCollection, is_slim_mode: bool = False) -> Dict[str, Any]:
+def load_from_file_with_lock(filename: str) -> Dict[str, Any]:
+    """
+    Like :func:`load_from_file`, but takes a shared advisory lock while reading.
+
+    In review mode, this guarantees the reader observes a baseline that was
+    saved in full, rather than one that another process is midway through
+    rewriting. Non-review-mode callers keep using :func:`load_from_file`.
+    """
+    from ..review import baseline_lock
+
+    with baseline_lock(filename, shared=True):
+        return load_from_file(filename)
+
+
+def format_for_output(
+    secrets: SecretsCollection,
+    is_slim_mode: bool = False,
+    require_review: bool = False,
+) -> Dict[str, Any]:
     output = {
         'version': VERSION,
 
@@ -73,6 +93,9 @@ def format_for_output(secrets: SecretsCollection, is_slim_mode: bool = False) ->
 
         'results': secrets.json(),
     }
+
+    if require_review:
+        output[REQUIRE_REVIEW_KEY] = True
 
     if not is_slim_mode:
         output['generated_at'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
@@ -92,6 +115,7 @@ def format_for_output(secrets: SecretsCollection, is_slim_mode: bool = False) ->
 def save_to_file(
     secrets: Union[SecretsCollection, Dict[str, Any]],
     filename: str,
+    require_review: Optional[bool] = None,
 ) -> None:    # pragma: no cover
     """
     :param secrets: if this is a SecretsCollection, it will output the baseline in its latest
@@ -100,16 +124,35 @@ def save_to_file(
 
         If you're trying to decide the difference, ask yourself whether there are any changes
         that does not directly impact the results of the scan.
+    :param require_review: only relevant when saving a SecretsCollection. If True, the saved
+        baseline will be marked as requiring manual review. When None, the marker is omitted
+        (regular baselines keep their existing format).
     """
     # TODO: I wonder whether this should add the `detect_secrets.filters.common.is_baseline_file`
     # filter, since we know the filename already. However, one could argue that it would cause
     # this function to "do more than one thing".
     output = secrets
     if isinstance(secrets, SecretsCollection):
-        output = format_for_output(secrets)
+        output = format_for_output(
+            secrets,
+            require_review=bool(require_review),
+        )
 
     with open(filename, 'w') as f:
         f.write(json.dumps(output, indent=2) + '\n')
+
+
+def is_review_mode(filename: str) -> bool:
+    """
+    Whether the baseline stored at ``filename`` requires manual review.
+
+    Non-review-mode baselines (including older baselines without the marker)
+    behave exactly as before.
+    """
+    try:
+        return is_review_mode_baseline(load_from_file(filename))
+    except UnableToReadBaselineError:
+        return False
 
 
 def upgrade(baseline: Dict[str, Any]) -> Dict[str, Any]:

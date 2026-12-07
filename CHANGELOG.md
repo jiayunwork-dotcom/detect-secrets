@@ -25,6 +25,18 @@ If you love `detect-secrets`, please star our project on GitHub to show your sup
 [@xxxx]: https://github.com/xxxx
 -->
 
+### Unreleased
+
+#### :tada: New Features
+- Added review mode (`detect-secrets scan --require-review`): a baseline mode where every
+  discovered secret starts pending manual review, and `detect-secrets-hook` only allows hits that
+  a human has explicitly marked as false positives (`is_secret: false`). Refreshing preserves the
+  latest decision for each still-present hit (identified by relative path, type and
+  `hashed_secret`), while a hit that disappears and reappears returns to pending review. Audits and
+  refreshes coordinate through a file lock so they can run concurrently on Linux; conflicting audit
+  submissions (a disappeared hit, or an opposite decision already saved) exit with code `2` and save
+  nothing. Baselines without the `require_review` marker keep their existing behavior.
+
 ### v1.5.0
 ##### May 6th, 2024
 

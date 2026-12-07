@@ -73,6 +73,65 @@ $ detect-secrets scan --baseline .secrets.baseline
 
 For baselines older than version 0.9, just recreate it.
 
+### Requiring Manual Review (review mode)
+
+Sometimes a shared baseline should only ever trust secrets that a human has explicitly
+dismissed as false positives -- a freshly discovered secret must not be allowed into a
+commit merely because it was scanned into the baseline. **Review mode** enforces this
+workflow.
+
+Create a review-mode baseline with `--require-review`. Every secret found by this initial
+scan is left **pending review**, and the baseline is marked with a top-level
+`require_review: true` flag:
+
+```bash
+$ detect-secrets scan --require-review PATH > .secrets.baseline
+```
+
+`--require-review` cannot be combined with `--baseline` or `--slim` (using them together
+exits with code `2`).
+
+Refresh a review-mode baseline the usual way. The refresh keeps only the secrets found in
+the current scan, while preserving the most recently saved decision for every hit that is
+still present. A hit is identified by its relative path, secret type and `hashed_secret`,
+so a reviewed secret keeps its decision even when it moves to a different line. If a hit
+disappears in one successful refresh and is found again later, it comes back **pending
+review**:
+
+```bash
+$ detect-secrets scan --baseline .secrets.baseline PATH
+```
+
+Review the pending secrets interactively with the same key bindings as a normal audit.
+Decisions are saved when you finish answering or press `q`:
+
+```bash
+$ detect-secrets audit .secrets.baseline
+```
+
+The pre-commit hook then only allows a hit when the *same* hit (relative path, type and
+`hashed_secret`) is in the current baseline and explicitly marked `is_secret: false` --
+i.e. a human confirmed it was a false positive. A hit that is absent from the baseline,
+still pending review, or marked `is_secret: true` blocks the commit with exit code `1`.
+The hook only reads the baseline in this mode (it never rewrites it), and still requires
+the baseline file to be staged first:
+
+```bash
+$ git diff --staged --name-only -z | xargs -0 \
+    detect-secrets-hook --baseline .secrets.baseline
+```
+
+Baselines without the `require_review` marker (including all older baselines) continue to
+behave exactly as before; the commands recognize review mode from the baseline itself.
+
+Multiple processes may operate on the same baseline file on a Linux host. While one audit
+is sitting at its input prompt, a refresh (or another audit) can still complete. Audits
+only commit decisions for hits that were present when the audit started and are still
+present when it saves; two audits deciding different hits both keep their decisions. If an
+audit targets a hit that disappeared, or saves the opposite decision to one already
+stored, the whole submission is rejected with exit code `2` and none of its decisions are
+saved.
+
 ### Alerting off newly added secrets:
 
 **Scanning Staged Files Only:**
@@ -234,7 +293,7 @@ $ detect-secrets scan --help
 usage: detect-secrets scan [-h] [--string [STRING]] [--only-allowlisted]
                            [--all-files] [--baseline FILENAME]
                            [--force-use-all-plugins] [--slim]
-                           [--list-all-plugins] [-p PLUGIN]
+                           [--require-review] [--list-all-plugins] [-p PLUGIN]
                            [--base64-limit [BASE64_LIMIT]]
                            [--hex-limit [HEX_LIMIT]]
                            [--disable-plugin DISABLE_PLUGIN]
@@ -276,6 +335,11 @@ scan options:
                         minimizing differences between commits. However, they
                         are not compatible with the `audit` functionality, and
                         slim baselines will need to be remade to be audited.
+  --require-review      Creates a baseline in review mode: every secret found
+                        by the initial scan is left pending manual review, and
+                        `detect-secrets-hook` only allows hits that a human has
+                        explicitly marked as false positives. Cannot be
+                        combined with `--baseline` or `--slim`.
 
 plugin options:
   Configure settings for each secret scanning ruleset. By default, all

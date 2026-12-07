@@ -29,6 +29,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     for filename in args.filenames:
         secrets.scan_file(filename)
 
+    if args.baseline and getattr(args, 'baseline_require_review', False):
+        return _handle_review_mode(args, secrets)
+
     new_secrets = secrets
     if args.baseline:
         new_secrets = secrets - args.baseline
@@ -68,6 +71,39 @@ def main(argv: Optional[List[str]] = None) -> int:
             'Please `git add {}`, thank you.\n\n'.format(args.baseline_filename),
         )
         return 3
+
+    return 0
+
+
+def _handle_review_mode(args: argparse.Namespace, secrets: SecretsCollection) -> int:
+    """
+    Review-mode check.
+
+    A hit is allowed only if the *same* hit (relative path, type and hashed
+    secret) is in the baseline and explicitly marked ``is_secret: false`` --
+    i.e. a human confirmed it was a false positive. Anything that is absent
+    from the baseline, still pending review, or marked as a real secret blocks
+    the commit (exit 1).
+
+    The hook only reads the baseline in this mode; it never rewrites it.
+    """
+    allowed = {
+        secret
+        for _, secret in args.baseline
+        if secret.is_secret is False
+    }
+
+    blocked = SecretsCollection()
+    for filename, secret in secrets:
+        if secret not in allowed:
+            blocked[filename].add(secret)
+
+    if blocked:
+        if args.json:
+            print(json.dumps(baseline.format_for_output(blocked), indent=2))
+        else:
+            pretty_print_diagnostics(blocked)
+        return 1
 
     return 0
 

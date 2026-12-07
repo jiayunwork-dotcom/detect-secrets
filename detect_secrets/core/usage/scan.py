@@ -2,6 +2,7 @@ import argparse
 from typing import cast
 
 from . import baseline
+from ...exceptions import ConflictingArgumentsError
 from ...settings import get_settings
 from .common import initialize_plugin_settings
 
@@ -85,6 +86,41 @@ def _add_initialize_baseline_options(parser: argparse.ArgumentParser) -> None:
             'slim baselines will need to be remade to be audited.'
         ),
     )
+    group.add_argument(
+        '--require-review',
+        action='store_true',
+        help=(
+            'Creates a baseline in review mode: every secret found by the initial scan is '
+            'left pending manual review, and `detect-secrets-hook` only allows hits that a '
+            'human has explicitly marked as false positives. Cannot be combined with '
+            '`--baseline` or `--slim`.'
+        ),
+    )
+
+
+def validate_args(args: argparse.Namespace) -> None:
+    """
+    Runs before the baseline post-processor, while ``args.baseline`` still holds
+    the raw CLI value (a list, or None). Rejects review-mode combinations that
+    are mutually exclusive.
+    """
+    if args.action != 'scan':
+        return
+
+    if not getattr(args, 'require_review', False):
+        return
+
+    conflicts = []
+    if args.baseline:
+        conflicts.append('--baseline')
+    if args.slim:
+        conflicts.append('--slim')
+    if conflicts:
+        raise ConflictingArgumentsError(
+            '`--require-review` cannot be combined with '
+            + ' or '.join(f'`{option}`' for option in conflicts)
+            + '.',
+        )
 
 
 def parse_args(args: argparse.Namespace) -> None:

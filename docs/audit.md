@@ -44,6 +44,72 @@ Note that this feature merely adds metadata to the secrets found: it has no func
 preventing new secrets from being added. After all, by definition, new secrets have not been
 labelled.
 
+### Review Mode: Only Allowing Reviewed False Positives
+
+When a baseline is shared across a team, you may want the pre-commit hook to allow *only* the
+secrets that a human has explicitly confirmed to be false positives. Review mode (also called
+"require review") provides this guarantee.
+
+Create a review-mode baseline with the `--require-review` flag:
+
+```bash
+$ detect-secrets scan --require-review PATH > .secrets.baseline
+```
+
+The resulting baseline carries a top-level `require_review: true` marker, and every secret found
+by the initial scan is left **pending review** (it has no `is_secret` value yet). The flag cannot
+be combined with `--baseline` or `--slim`; doing so exits with code `2`.
+
+You then triage the pending secrets with the usual audit key bindings. Decisions are written when
+you finish answering, or press `q` to quit early:
+
+```bash
+$ detect-secrets audit .secrets.baseline
+```
+
+Refreshing the baseline keeps the review marker and preserves the latest decision for every hit
+that is still found. A hit's identity is its relative path, secret type and `hashed_secret`, so
+moving the secret to another line does not reset its decision. A hit that disappears in one
+successful refresh, and is discovered again later, becomes pending review once more:
+
+```bash
+$ detect-secrets scan --baseline .secrets.baseline PATH
+```
+
+`detect-secrets-hook` treats a review-mode baseline more strictly than a regular one. A hit passes
+only if the *same* hit exists in the current baseline with `is_secret: false`. Hits that are not
+recorded in the baseline, are still pending review, or are marked `is_secret: true` block the
+commit (exit code `1`). The hook never modifies a review-mode baseline, though it still requires
+the baseline file to be staged before it runs:
+
+```bash
+$ git diff --staged --name-only -z | xargs -0 \
+    detect-secrets-hook --baseline .secrets.baseline
+```
+
+#### Concurrent Audits and Refreshes
+
+On a Linux host, several processes may work against the same baseline path. An audit only holds
+its lock while committing decisions, so a refresh or a second audit can finish while the first
+audit is waiting at an input prompt.
+
+An audit can only save a decision for a hit that was present when the audit started and which is
+still present in the baseline at save time:
+
+- Two audits deciding **different** hits both keep their decisions.
+- Two audits submitting the **same** decision for the same still-present hit both succeed.
+- Opposite decisions on the same still-present hit resolve in favor of whichever audit saved
+  first; the later submission is rejected.
+- A decision targeting a hit that disappeared (for example, in a concurrent refresh) is rejected.
+
+Whenever a submission involves a disappeared hit or an opposite decision, the command exits with
+code `2` and **none** of that audit's decisions are saved. Re-run the audit against the current
+baseline to try again. Reads always observe a fully saved baseline, even across processes, because
+they take a shared lock while the file is being read.
+
+Baselines without the `require_review` marker -- including every baseline created by an older
+version -- keep their original behavior, so adopting review mode is opt-in.
+
 > **Developer Note**: If you are using this to test your plugins, you may want to run the scan
   with only a specific plugin enabled. Check out
   [how to disable plugins here](plugins.md#Disabling-Plugins).

@@ -13,7 +13,9 @@ from .core.scan import scan_for_allowlisted_secrets_in_file
 from .core.scan import scan_line
 from .core.secrets_collection import SecretsCollection
 from .core.usage import ParserBuilder
+from .exceptions import AuditConflictError
 from .exceptions import InvalidBaselineError
+from .review import baseline_lock
 from .settings import get_plugins
 from .settings import get_settings
 
@@ -29,7 +31,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.action == 'scan':
         handle_scan_action(args)
     elif args.action == 'audit':
-        handle_audit_action(args)
+        try:
+            handle_audit_action(args)
+        except AuditConflictError as e:
+            print(str(e), file=sys.stderr)
+            return 2
 
     return 0
 
@@ -84,9 +90,29 @@ def handle_scan_action(args: argparse.Namespace) -> None:
         # default.
         secrets.merge(args.baseline)
 
-        baseline.save_to_file(secrets, args.baseline_filename)
+        # Review-mode baselines can be rewritten concurrently (by an audit committing its
+        # decisions). Serialize the refresh write, and keep the review marker so the
+        # refreshed baseline stays in review mode.
+        if getattr(args, 'baseline_require_review', False):
+            with baseline_lock(args.baseline_filename):
+                baseline.save_to_file(
+                    secrets,
+                    args.baseline_filename,
+                    require_review=True,
+                )
+        else:
+            baseline.save_to_file(secrets, args.baseline_filename)
     else:
-        print(json.dumps(baseline.format_for_output(secrets, is_slim_mode=args.slim), indent=2))
+        print(
+            json.dumps(
+                baseline.format_for_output(
+                    secrets,
+                    is_slim_mode=args.slim,
+                    require_review=args.require_review,
+                ),
+                indent=2,
+            ),
+        )
 
 
 def scan_adhoc_string(line: str) -> str:

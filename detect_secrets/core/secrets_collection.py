@@ -12,6 +12,9 @@ from typing import Tuple
 from . import scan
 from ..util.path import convert_local_os_path
 from .potential_secret import PotentialSecret
+from .trusted_extensions import get_pinned_sources
+from .trusted_extensions import is_trusted_extensions_enabled
+from .trusted_extensions import pin_trusted_extensions
 from detect_secrets.settings import configure_settings_from_baseline
 from detect_secrets.settings import get_settings
 
@@ -60,10 +63,21 @@ class SecretsCollection:
 
         child_process_settings = get_settings().json()
 
+        # When a trusted-extensions policy is in force, workers must execute the
+        # same verified source bytes the parent process checked, rather than
+        # re-reading (and possibly replaced) extension files. On Linux, fork
+        # inherits the pinned registry anyway; passing it explicitly also makes
+        # spawn-style start methods correct.
+        child_process_pinned_sources = (
+            get_pinned_sources()
+            if is_trusted_extensions_enabled()
+            else None
+        )
+
         with mp.Pool(
             processes=num_processors,
-            initializer=configure_settings_from_baseline,
-            initargs=(child_process_settings,),
+            initializer=_initialize_worker,
+            initargs=(child_process_settings, child_process_pinned_sources),
         ) as p:
             for secrets in p.imap_unordered(
                 _scan_file_and_serialize,
@@ -307,6 +321,16 @@ class SecretsCollection:
             output[filename] = self[filename]
 
         return output
+
+
+def _initialize_worker(
+    settings: Dict[str, Any],
+    pinned_sources: Optional[Dict[str, bytes]],
+) -> None:
+    """Multiprocessing pool initializer."""
+    configure_settings_from_baseline(settings)
+    if pinned_sources is not None:
+        pin_trusted_extensions(pinned_sources)
 
 
 def _scan_file_and_serialize(filename: str) -> List[PotentialSecret]:

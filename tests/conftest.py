@@ -9,6 +9,7 @@ import detect_secrets
 from detect_secrets import filters
 from detect_secrets import settings
 from detect_secrets.core.plugins.util import get_mapping_from_secret_type_to_class
+from detect_secrets.core.trusted_extensions import reset_trusted_extensions
 from detect_secrets.util.importlib import get_modules_from_package
 from testing.mocks import MockLogWrapper
 
@@ -22,6 +23,7 @@ def clear_cache():
 
     settings.get_settings().clear()
     settings.cache_bust()
+    reset_trusted_extensions()
 
     # This is probably too aggressive, but it saves us from remembering to do this every
     # time we add a filter.

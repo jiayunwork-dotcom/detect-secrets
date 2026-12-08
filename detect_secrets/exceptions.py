@@ -18,6 +18,19 @@ class ConflictingArgumentsError(ValueError):
     pass
 
 
+class TrustedExtensionsError(Exception):
+    """
+    Raised when a ``--trusted-extensions`` policy cannot be read or validated,
+    or when an enabled local extension is not permitted by the policy.
+
+    Unlike the other exceptions in this module, this is not a ``ValueError``:
+    it represents a security policy failure rather than a malformed value, and
+    command entry points translate it into an exit code of 2 without running any
+    local extensions.
+    """
+    pass
+
+
 class SecretNotFoundOnSpecifiedLineError(Exception):
     def __init__(self, line: int) -> None:
         super().__init__(

@@ -293,7 +293,8 @@ $ detect-secrets scan --help
 usage: detect-secrets scan [-h] [--string [STRING]] [--only-allowlisted]
                            [--all-files] [--baseline FILENAME]
                            [--force-use-all-plugins] [--slim]
-                           [--require-review] [--list-all-plugins] [-p PLUGIN]
+                           [--require-review] [--trusted-extensions POLICY]
+                           [--list-all-plugins] [-p PLUGIN]
                            [--base64-limit [BASE64_LIMIT]]
                            [--hex-limit [HEX_LIMIT]]
                            [--disable-plugin DISABLE_PLUGIN]
@@ -340,6 +341,18 @@ scan options:
                         `detect-secrets-hook` only allows hits that a human has
                         explicitly marked as false positives. Cannot be
                         combined with `--baseline` or `--slim`.
+  --trusted-extensions POLICY
+                        Path to a UTF-8 JSON policy file that lists the only
+                        local (file://) detector and filter extensions this
+                        command is allowed to load. Keys are absolute file
+                        paths (as normalized by os.path.abspath) and values
+                        are the expected SHA-256 digests of the extension
+                        source (64 lowercase hexadecimal characters). When
+                        supplied, every local extension enabled on the command
+                        line or by --baseline must be listed with a matching
+                        digest; dotted import path filters are restricted to
+                        filters shipped with detect-secrets. The verified
+                        sources are pinned before any extension code is loaded.
 
 plugin options:
   Configure settings for each secret scanning ruleset. By default, all
@@ -389,7 +402,8 @@ filter options:
 
 ```
 $ detect-secrets-hook --help
-usage: detect-secrets-hook [-h] [-v] [--version] [--baseline FILENAME]
+usage: detect-secrets-hook [-h] [-v] [--version] [--json]
+                           [--trusted-extensions POLICY] [--baseline FILENAME]
                            [--list-all-plugins] [-p PLUGIN]
                            [--base64-limit [BASE64_LIMIT]]
                            [--hex-limit [HEX_LIMIT]]
@@ -412,6 +426,18 @@ optional arguments:
   --json                Print detect-secrets-hook output as JSON
   --baseline FILENAME   Explicitly ignore secrets through a baseline generated
                         by `detect-secrets scan`
+  --trusted-extensions POLICY
+                        Path to a UTF-8 JSON policy file that lists the only
+                        local (file://) detector and filter extensions this
+                        command is allowed to load. Keys are absolute file
+                        paths (as normalized by os.path.abspath) and values
+                        are the expected SHA-256 digests of the extension
+                        source (64 lowercase hexadecimal characters). When
+                        supplied, every local extension enabled on the command
+                        line or by --baseline must be listed with a matching
+                        digest; dotted import path filters are restricted to
+                        filters shipped with detect-secrets. The verified
+                        sources are pinned before any extension code is loaded.
 
 plugin options:
   Configure settings for each secret scanning ruleset. By default, all
@@ -637,6 +663,35 @@ $ detect-secrets scan --only-allowlisted
 
 Want to write more custom logic to filter out false positives? Check out how to do this in
 our [filters documentation](docs/filters.md#Using-Your-Own-Filters).
+
+### Restricting Local Extensions
+
+Custom detectors (`--plugin`) and custom filters (`--filter`) are imported from files on disk, so
+running a scan executes the code they reference — including code referenced by a baseline. If you
+want a separately maintained manifest to decide which of those local extensions a given run is
+allowed to execute, pass `--trusted-extensions` to either command:
+
+```bash
+$ detect-secrets scan --trusted-extensions POLICY PATH
+$ detect-secrets-hook --trusted-extensions POLICY FILE...
+```
+
+`POLICY` is a UTF-8 JSON object whose keys are absolute file paths (normalized via
+`os.path.abspath`) and whose values are the expected SHA-256 digests of the extension source as 64
+lowercase hexadecimal characters. After merging the command line and `--baseline`, every enabled
+`file://` detector and filter must appear in the policy with a matching digest; relative paths are
+resolved from the current working directory, and a filter's `::function_name` suffix is not part of
+the file name. With a policy active, dotted import-path filters are limited to the filters shipped
+with detect-secrets itself. An empty object (`{}`), which allows no local extensions, is valid.
+
+Before any extension code is loaded, each enabled extension is read, verified, and its source
+pinned for the lifetime of the process — so replacing the policy or an extension file mid-command
+cannot change the results (this also holds for the worker processes used by `detect-secrets -c 2
+scan`). If the policy cannot be read or validated, an enabled extension is missing or unreadable, a
+digest does not match, or a non-built-in dotted filter is enabled, the command prints an error to
+stderr and exits `2` without running any local extension, producing scan output, or modifying the
+baseline. Omitting `--trusted-extensions` leaves the original behavior unchanged. See
+[the trusted extensions documentation](docs/trusted-extensions.md) for details.
 
 ## Extensions
 

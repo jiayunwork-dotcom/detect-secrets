@@ -108,6 +108,9 @@ there is something wrong with your plugin initialization, it will raise a `TypeE
   an arbitrary file). Therefore, caution should be exercised when doing so. For a deeper dive into
   the security assumptions made through this feature, check out
   `detect_secrets.util.importlib.import_file_as_module`.
+>
+> To restrict which local plugin (and filter) files an invocation is allowed to load, see the
+> [trusted extensions policy](trusted-extensions.md).
 
 ## Writing Your Own Plugin
 

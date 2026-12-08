@@ -143,6 +143,10 @@ You can also provide an import path to the filter function you desire:
 $ detect-secrets scan --filter detect_secrets.filters.heuristic.is_md5_string
 ```
 
+When a [trusted extensions policy](trusted-extensions.md) is in force, only
+filters shipped with detect-secrets may be referenced by such dotted import
+paths; filters loaded from local files must instead be listed in the policy.
+
 ## Writing Your Own Filter
 
 If you want to systematically exclude results from the scan, filters are the way to go. The most

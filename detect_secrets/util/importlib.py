@@ -84,7 +84,19 @@ def import_file_as_module(filename: str, name: Optional[str] = None) -> ModuleTy
     especially if it's going to be executed as that privileged user, unless you want a privilege
     escalation vulnerability. detect-secrets is not going to do any sanitization of user input
     for you.
+
+    When a ``--trusted-extensions`` policy is in force, callers are instead routed to the
+    pinned-source loader (see :mod:`detect_secrets.core.trusted_extensions`): the verified
+    bytes captured before loading began are executed rather than re-reading ``filename``, so
+    swapping the file mid-command cannot change what runs.
     """
+    # Imported lazily to avoid a circular import at module load time.
+    from ..core.trusted_extensions import import_pinned_file_as_module
+    from ..core.trusted_extensions import is_trusted_extensions_enabled
+
+    if is_trusted_extensions_enabled():
+        return import_pinned_file_as_module(filename, name)
+
     if not os.path.exists(filename):
         # Source: https://stackoverflow.com/a/36077407
         raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), filename)

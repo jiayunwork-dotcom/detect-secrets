@@ -24,6 +24,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not argv and len(sys.argv) == 1:     # pragma: no cover
         argv = ['--help']
 
+    # ParserBuilder exits with code 2 (and a stderr diagnostic) if the trusted
+    # extensions policy cannot be enforced; no local extension is loaded, no
+    # scan output is produced and no baseline is modified before that happens.
     args = parse_args(argv)
     if args.verbose:    # pragma: no cover
         log.set_debug_level(args.verbose)

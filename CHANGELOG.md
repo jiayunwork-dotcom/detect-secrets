@@ -36,6 +36,19 @@ If you love `detect-secrets`, please star our project on GitHub to show your sup
   refreshes coordinate through a file lock so they can run concurrently on Linux; conflicting audit
   submissions (a disappeared hit, or an opposite decision already saved) exit with code `2` and save
   nothing. Baselines without the `require_review` marker keep their existing behavior.
+- Added `--trusted-extensions POLICY` to `detect-secrets scan` and `detect-secrets-hook`. The policy
+  is a UTF-8 JSON object mapping `os.path.abspath`-normalized absolute extension paths to their
+  expected SHA-256 digests (64 lowercase hex characters). After the command line and `--baseline`
+  are merged, every enabled `file://` detector and filter must be listed with a matching digest;
+  relative paths resolve from the current working directory, a filter's `::function_name` suffix is
+  not part of the file name, and dotted import-path filters are restricted to built-in
+  detect-secrets filters. Verified sources are read and pinned before any extension code is loaded,
+  so replacing the policy or an extension file mid-command cannot change results (including across
+  the worker processes of `detect-secrets -c 2 scan`), and a path shared by a detector and a filter
+  executes its top-level code at most once per process. Unreadable/invalid policies, unlisted or
+  unreadable extensions, digest mismatches, and non-built-in dotted filters exit `2` on stderr
+  without running any local extension, producing scan output, or modifying the baseline. Omitting
+  the flag preserves the previous behavior.
 
 ### v1.5.0
 ##### May 6th, 2024
